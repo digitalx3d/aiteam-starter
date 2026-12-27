@@ -125,3 +125,12 @@ test("hostnameOf", () => {
   assert.equal(hostnameOf("bad host"), null);
   assert.equal(hostnameOf(null), null);
 });
+
+test("one trailing dot is the same name; two is not", () => {
+  // hostnameOf strips exactly one dot and the host check compares exact names,
+  // so "localhost." passes and "localhost.." does not.
+  const plain = makeHostCheck();
+  assert.equal(plain(hostnameOf("localhost.:3900")), true);
+  assert.equal(plain(hostnameOf("localhost..:3900")), false);
+  assert.equal(ok(req({ host: "localhost..:3900" })), false);
+});
