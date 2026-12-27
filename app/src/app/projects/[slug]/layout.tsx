@@ -5,6 +5,8 @@ import { resolveExistingProjectCwd, decodeSlug } from "@/lib/projects";
 import { ProjectTabs } from "@/components/project-tabs";
 import { ProjectHeaderCards } from "@/components/project-header-cards";
 import { ProjectCwdButton } from "@/components/project-cwd-button";
+import { ProjectStageEditor } from "@/components/project-stage-editor";
+import { readProjectGroups } from "@/lib/project-groups";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +26,7 @@ export default async function ProjectLayout({ children, params }: LayoutProps) {
   const cwd = await resolveExistingProjectCwd(slug);
   if (!cwd) notFound();
   const name = slug;
+  const stage = (await readProjectGroups()).stage[slug] ?? null;
 
   return (
     <div className="flex flex-col h-full">
@@ -53,6 +56,9 @@ export default async function ProjectLayout({ children, params }: LayoutProps) {
               </Link>
               <Folder className="hidden sm:block h-4 w-4 text-muted shrink-0" />
               <h1 className="text-lg font-semibold tracking-tight truncate">{name}</h1>
+              <div className="ml-auto sm:ml-3 pr-1">
+                <ProjectStageEditor slug={slug} initial={stage} />
+              </div>
             </div>
             <div className="hidden sm:block">
               <ProjectCwdButton cwd={cwd} slug={slug} />

@@ -2,6 +2,7 @@ import path from "node:path";
 import { promises as fsp, type Stats } from "node:fs";
 import { getConfig } from "./config";
 import { readHiddenProjects } from "./hidden-projects";
+import { readArchivedProjects } from "./project-groups";
 
 export interface ProjectListing {
   slug: string;
@@ -15,6 +16,10 @@ export interface ProjectListing {
   /** User-hidden via the Manage Projects modal. Only ever true when a caller
    *  passes { includeHidden: true }; the default listing omits hidden ones. */
   hidden: boolean;
+  /** Archived on the Projects page (finished or shelved). Only ever true when a
+   *  caller passes { includeArchived: true }; the default listing omits them,
+   *  which is what keeps them off the main list and the dashboard Top-4. */
+  archived: boolean;
 }
 
 /** The folder scanned for projects. Configurable via the Settings page. */
@@ -106,10 +111,15 @@ async function exists(p: string): Promise<boolean> {
 }
 
 export async function discoverProjects(
-  opts: { includeHidden?: boolean } = {}
+  opts: { includeHidden?: boolean; includeArchived?: boolean } = {}
 ): Promise<ProjectListing[]> {
   const projectsRoot = getProjectsRoot();
-  const userHidden = new Set(await readHiddenProjects());
+  const [hiddenList, archivedList] = await Promise.all([
+    readHiddenProjects(),
+    readArchivedProjects(),
+  ]);
+  const userHidden = new Set(hiddenList);
+  const archived = new Set(archivedList);
   let entries: string[];
   try {
     entries = await fsp.readdir(projectsRoot);
@@ -125,6 +135,7 @@ export async function discoverProjects(
     // aiTeam is system-hidden (its own Dashboard) and never user-manageable.
     if (HIDDEN_PROJECTS.has(name)) return false;
     if (userHidden.has(name) && !opts.includeHidden) return false;
+    if (archived.has(name) && !opts.includeArchived) return false;
     return true;
   });
 
@@ -155,6 +166,7 @@ export async function discoverProjects(
         hasPackageJson,
         hasAiteam,
         hidden: userHidden.has(name),
+        archived: archived.has(name),
       } satisfies ProjectListing;
     })
   );

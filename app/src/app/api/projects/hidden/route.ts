@@ -18,7 +18,7 @@ function json(body: unknown, status = 200): Response {
 /** Every project (including hidden ones, each tagged) plus the raw hidden list. */
 export async function GET() {
   const [projects, hidden] = await Promise.all([
-    discoverProjects({ includeHidden: true }),
+    discoverProjects({ includeHidden: true, includeArchived: true }),
     readHiddenProjects(),
   ]);
   return json({ projects, hidden });

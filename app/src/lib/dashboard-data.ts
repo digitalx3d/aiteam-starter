@@ -154,6 +154,7 @@ export async function getTopActiveProjects(
           hasPackageJson: false,
           hasAiteam: true,
           hidden: false,
+          archived: false,
         },
         ...discovered,
       ]

@@ -52,6 +52,18 @@
   --font-mono: var(--font-geist-mono);
 }
 
+/* Tooltip entrance (components/tooltip.tsx): a quick fade and a 2px rise. */
+@keyframes tip-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 html,
 body {
   height: 100%;

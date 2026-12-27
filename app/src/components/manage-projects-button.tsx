@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, X, Loader2, Folder } from "lucide-react";
+import { Tooltip } from "@/components/tooltip";
 
 interface HiddenProject {
   slug: string;
@@ -106,15 +107,16 @@ export function ManageProjectsButton({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 max-md:min-h-10 rounded-md border border-border bg-muted-bg/50 hover:bg-muted-bg text-xs font-medium text-foreground/90 transition-colors"
-        title="Hide or unhide projects"
-      >
-        <EyeOff className="h-3.5 w-3.5" />
-        {hiddenCount > 0 ? `Hidden · ${hiddenCount}` : "Manage"}
-      </button>
+      <Tooltip content="Hide or unhide projects">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 max-md:min-h-10 rounded-md border border-border bg-muted-bg/50 hover:bg-muted-bg text-xs font-medium text-foreground/90 transition-colors"
+        >
+          <EyeOff className="h-3.5 w-3.5" />
+          {hiddenCount > 0 ? `Hidden · ${hiddenCount}` : "Manage"}
+        </button>
+      </Tooltip>
 
       {open && (
         <div
@@ -232,27 +234,30 @@ function ProjectToggleRow({
       >
         {project.name}
       </span>
-      <button
-        type="button"
-        onClick={onToggle}
-        disabled={busy}
-        title={project.hidden ? "Show" : "Hide"}
-        aria-label={project.hidden ? `Show ${project.name}` : `Hide ${project.name}`}
-        className={
-          "shrink-0 p-1 rounded transition-colors disabled:opacity-50 " +
-          (project.hidden
-            ? "text-muted hover:text-accent"
-            : "text-muted hover:text-error")
-        }
-      >
-        {busy ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : project.hidden ? (
-          <EyeOff className="h-4 w-4" />
-        ) : (
-          <Eye className="h-4 w-4" />
-        )}
-      </button>
+      <Tooltip content={project.hidden ? "Show" : "Hide"}>
+        <button
+          type="button"
+          onClick={onToggle}
+          disabled={busy}
+          aria-label={
+            project.hidden ? `Show ${project.name}` : `Hide ${project.name}`
+          }
+          className={
+            "shrink-0 p-1 rounded transition-colors disabled:opacity-50 " +
+            (project.hidden
+              ? "text-muted hover:text-accent"
+              : "text-muted hover:text-error")
+          }
+        >
+          {busy ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : project.hidden ? (
+            <EyeOff className="h-4 w-4" />
+          ) : (
+            <Eye className="h-4 w-4" />
+          )}
+        </button>
+      </Tooltip>
     </li>
   );
 }
