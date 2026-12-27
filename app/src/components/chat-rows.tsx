@@ -103,7 +103,7 @@ export function TeamRow({
   member: ChatTeamMember;
   at?: number;
   continued: boolean;
-  /** Small grey note after the name ("report for makeMoney, finished"). */
+  /** Small grey note after the name ("report for BakerySite, finished"). */
   label?: string;
   /** Bubble content. Null or undefined renders no bubble (an approval-only turn). */
   children?: ReactNode;
