@@ -13,6 +13,34 @@ const BRIDGE = "aiTeam";
 const DONE_WINDOW_DAYS = 14;
 
 const PRIORITY_RANK = { high: 0, medium: 1, low: 2 } as const;
+/** How long a tick stays in the "Just ticked" list. */
+const RECENT_TICK_MS = 10 * 60_000;
+/** Poll this fast while a tick is still on its way to CVB. */
+const FAST_POLL_MS = 3000;
+/** The server refuses a longer note; typing stops well before that. */
+const NOTE_MAX = 2000;
+
+/** Map key for an item, matching the server's (project/taskId). */
+function itemKey(item: { project: string; id: string }): string {
+  return `${item.project}/${item.id}`;
+}
+
+/** What "Just ticked" and a row say about telling CVB. */
+function NotifyLabel({ item, error }: { item: ActionItem; error?: string }) {
+  if (error) return <span className="text-error">Couldn&apos;t tell CVB: {error}</span>;
+  const s = item.notify?.status;
+  if (s === "held" || s === "sending") return <span className="text-muted">Telling CVB…</span>;
+  if (s === "sent") return <span className="text-accent">CVB told</span>;
+  if (s === "saved") {
+    return (
+      <span>
+        <span className="text-accent">CVB told</span>{" "}
+        <span className="text-muted">(he reads it the next time that chat runs)</span>
+      </span>
+    );
+  }
+  return null;
+}
 
 function projectLabel(slug: string): string {
   return slug === BRIDGE ? "The Bridge (aiTeam)" : slug;
@@ -42,25 +70,32 @@ function ItemRow({
   item,
   onToggle,
   busy,
+  notifyError,
 }: {
   item: ActionItem;
-  onToggle: (item: ActionItem) => void;
+  onToggle: (item: ActionItem, note?: string) => void;
   busy: boolean;
+  notifyError?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
   const done = item.status === "done";
   const due = dueLabel(item.due);
+  const noteId = `note-${item.project}-${item.id}`;
   return (
     <li className="px-4 py-2.5">
       <div className="flex items-start gap-3">
-        <input
-          type="checkbox"
-          checked={done}
-          disabled={busy}
-          onChange={() => onToggle(item)}
-          aria-label={done ? `Reopen ${item.title}` : `Mark ${item.title} done`}
-          className="mt-1 h-4 w-4 shrink-0 accent-[var(--accent)] cursor-pointer"
-        />
+        {/* The label widens the tap area to about 44px on a phone. */}
+        <label className="shrink-0 cursor-pointer max-md:p-3 max-md:-m-3">
+          <input
+            type="checkbox"
+            checked={done}
+            disabled={busy}
+            onChange={() => onToggle(item)}
+            aria-label={done ? `Reopen ${item.title}` : `Mark ${item.title} done`}
+            className="mt-1 h-4 w-4 accent-[var(--accent)] cursor-pointer max-md:h-5 max-md:w-5"
+          />
+        </label>
         <div className="min-w-0 flex-1">
           <button
             type="button"
@@ -84,6 +119,7 @@ function ItemRow({
             )}
             <span>{done ? `done ${shortDate(item.completed)}` : `added ${shortDate(item.created)}`}</span>
             {item.alsoIn.length > 0 && <span>also on {item.alsoIn.join(", ")}</span>}
+            {done && <NotifyLabel item={item} error={notifyError} />}
           </div>
           {open && (
             <div className="mt-2 text-sm rounded border border-border bg-background/30 px-3 py-2">
@@ -93,6 +129,37 @@ function ItemRow({
                 <p className="text-xs text-muted">No details on this one.</p>
               )}
             </div>
+          )}
+          {open && !done && (
+            <form
+              className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-end"
+              onSubmit={(e) => {
+                e.preventDefault();
+                onToggle(item, note);
+              }}
+            >
+              <div className="flex-1 min-w-0">
+                <label htmlFor={noteId} className="block text-xs text-muted mb-1">
+                  Anything CVB should know?
+                </label>
+                <textarea
+                  id={noteId}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  maxLength={NOTE_MAX}
+                  rows={2}
+                  placeholder="Optional"
+                  className="w-full rounded-md border border-border bg-card-bg px-3 py-2 text-sm max-md:text-base placeholder:text-muted focus:outline-none focus:border-accent"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={busy}
+                className="shrink-0 rounded-md bg-accent text-accent-fg px-3 py-2 text-sm font-medium disabled:opacity-50 max-md:min-h-11"
+              >
+                Done, tell CVB
+              </button>
+            </form>
           )}
         </div>
       </div>
@@ -112,6 +179,8 @@ export function ActionItemsView() {
   const [draft, setDraft] = useState("");
   const [draftProject, setDraftProject] = useState(BRIDGE);
   const [adding, setAdding] = useState(false);
+  // A tick the server couldn't record, by item; shown until the page reloads.
+  const [notifyErrors, setNotifyErrors] = useState<Record<string, string>>({});
 
   const refresh = useCallback(async (fresh = false) => {
     try {
@@ -147,10 +216,25 @@ export function ActionItemsView() {
     };
   }, [refresh]);
 
+  // While a tick is still on its way to CVB, re-read every few seconds so the
+  // page shows "CVB told" soon after the hold ends.
+  const pending = items?.some((i) => i.notify?.status === "held" || i.notify?.status === "sending");
+  useEffect(() => {
+    if (!pending) return;
+    const t = window.setTimeout(() => void refresh(), FAST_POLL_MS);
+    return () => window.clearTimeout(t);
+  }, [pending, items, refresh]);
+
   const announce = () => window.dispatchEvent(new Event(ACTION_ITEMS_CHANGED_EVENT));
 
-  const toggle = async (item: ActionItem) => {
+  const toggle = async (item: ActionItem, note?: string) => {
     const next = item.status === "done" ? "todo" : "done";
+    const key = itemKey(item);
+    setNotifyErrors((m) => {
+      const rest = { ...m };
+      delete rest[key];
+      return rest;
+    });
     setBusyId(item.id);
     // Optimistic: flip it now, then trust whatever the board says on re-read.
     setItems((list) =>
@@ -166,10 +250,16 @@ export function ActionItemsView() {
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: next }),
+          // notifyCvb: this tick is the owner's, so CVB hears about it in that
+          // project's chat (lib/action-notify.ts). The note goes word for word.
+          body: JSON.stringify({ status: next, notifyCvb: true, ...(note?.trim() ? { note } : {}) }),
         }
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { notify?: { status: string; error?: string } };
+      if (data.notify?.status === "error") {
+        setNotifyErrors((m) => ({ ...m, [key]: data.notify?.error || "unknown error" }));
+      }
     } catch (err) {
       setError(`Couldn't update "${item.title}": ${(err as Error).message}`);
     } finally {
@@ -200,6 +290,22 @@ export function ActionItemsView() {
       setAdding(false);
     }
   };
+
+  const recentTicks = useMemo(
+    () =>
+      (items ?? [])
+        .filter(
+          (i) =>
+            notifyErrors[itemKey(i)] ||
+            (i.notify &&
+              i.notify.status !== "cancelled" &&
+              readAt - i.notify.at < RECENT_TICK_MS &&
+              // Changed again since without a tick (an agent, say): the line would be stale.
+              (i.notify.state === "done") === (i.status === "done"))
+        )
+        .sort((a, b) => (b.notify?.at ?? readAt) - (a.notify?.at ?? readAt)),
+    [items, readAt, notifyErrors]
+  );
 
   const { groups, recentDone, openCount } = useMemo(() => {
     const list = items ?? [];
@@ -235,7 +341,7 @@ export function ActionItemsView() {
         <p className="text-xs text-muted mt-0.5">
           Everything on any project board assigned to {owner.first}
           {items ? `: ${openCount} open` : ""}. Ticking one off here marks it done
-          on that board too.
+          on that board too and tells CVB in that project&apos;s chat.
         </p>
       </header>
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 flex flex-col gap-4 max-w-4xl w-full [&>*]:shrink-0">
@@ -270,6 +376,24 @@ export function ActionItemsView() {
         </form>
 
         {error && <p className="text-xs text-error">{error}</p>}
+
+        {recentTicks.length > 0 && (
+          <section aria-live="polite" className="rounded-lg border border-border bg-card-bg px-4 py-2.5">
+            <h2 className="text-xs font-semibold text-muted mb-1">Just ticked</h2>
+            <ul className="flex flex-col gap-1">
+              {recentTicks.map((i) => (
+                <li key={itemKey(i)} className="text-sm flex flex-wrap items-baseline gap-x-2">
+                  <span className="min-w-0">
+                    {i.notify?.state === "open" ? "Reopened:" : "Done:"} {i.title}
+                  </span>
+                  <span className="text-xs">
+                    <NotifyLabel item={i} error={notifyErrors[itemKey(i)]} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {!items && !error && <p className="text-xs text-muted">Loading…</p>}
         {items && groups.length === 0 && (
           <p className="text-sm text-muted py-6 text-center">Nothing waiting on you.</p>
@@ -289,7 +413,13 @@ export function ActionItemsView() {
             </header>
             <ul className="divide-y divide-border">
               {g.items.map((i) => (
-                <ItemRow key={`${i.project}:${i.id}`} item={i} onToggle={toggle} busy={busyId === i.id} />
+                <ItemRow
+                    key={`${i.project}:${i.id}`}
+                    item={i}
+                    onToggle={toggle}
+                    busy={busyId === i.id}
+                    notifyError={notifyErrors[itemKey(i)]}
+                  />
               ))}
             </ul>
           </section>
@@ -311,7 +441,13 @@ export function ActionItemsView() {
             {showDone && (
               <ul className="divide-y divide-border border-t border-border">
                 {recentDone.map((i) => (
-                  <ItemRow key={`${i.project}:${i.id}`} item={i} onToggle={toggle} busy={busyId === i.id} />
+                  <ItemRow
+                    key={`${i.project}:${i.id}`}
+                    item={i}
+                    onToggle={toggle}
+                    busy={busyId === i.id}
+                    notifyError={notifyErrors[itemKey(i)]}
+                  />
                 ))}
               </ul>
             )}

@@ -2,12 +2,17 @@ import {
   getTask,
   updateTask,
   deleteTask,
+  taskFilePath,
   TASK_STATUSES,
   TASK_PRIORITIES,
   type TaskStatus,
   type TaskPriority,
 } from "@/lib/tasks";
 import { resolveExistingProjectCwd } from "@/lib/projects";
+import { getOwnerName } from "@/lib/config";
+import { invalidateActionItems } from "@/lib/action-items";
+import { recordActionTick } from "@/lib/action-notify";
+import { NOTE_MAX, tickFromPatch } from "@/lib/action-notify-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -71,6 +76,16 @@ export async function PATCH(request: Request, ctx: Ctx) {
       ? body.due
       : undefined;
 
+  // Ticking an Action Item tells CVB (lib/action-notify.ts). Only the dashboard's
+  // own pages send notifyCvb; agents and CVB editing tasks never do, so CVB
+  // closing a task can't poke CVB. The note goes to CVB word for word.
+  const wantsNotify = body.notifyCvb === true;
+  const note = typeof body.note === "string" && body.note.trim() ? body.note : null;
+  if (note && note.length > NOTE_MAX) {
+    return jsonError(`note is longer than ${NOTE_MAX} characters`);
+  }
+  const before = wantsNotify ? await getTask(slug, id) : null;
+
   const updated = await updateTask(slug, id, {
     title,
     description,
@@ -80,7 +95,35 @@ export async function PATCH(request: Request, ctx: Ctx) {
     due,
   });
   if (!updated) return jsonError("task not found", 404);
-  return new Response(JSON.stringify({ task: updated }), {
+
+  let notify: { status: string; error?: string } | undefined;
+  const tick = tickFromPatch({
+    flag: body.notifyCvb,
+    hasOrigin: request.headers.get("origin") !== null,
+    assignee: updated.assignee,
+    owner: getOwnerName(),
+    before: before?.status ?? updated.status,
+    after: updated.status,
+  });
+  if (tick) {
+    try {
+      const status = await recordActionTick({
+        project: slug,
+        taskId: updated.id,
+        num: updated.num,
+        title: updated.title,
+        file: await taskFilePath(slug, updated.id),
+        state: tick,
+        note,
+      });
+      notify = { status };
+    } catch (err) {
+      console.error("[action-notify] could not record a tick:", err);
+      notify = { status: "error", error: (err as Error).message };
+    }
+    invalidateActionItems();
+  }
+  return new Response(JSON.stringify({ task: updated, ...(notify ? { notify } : {}) }), {
     headers: { "Content-Type": "application/json" },
   });
 }

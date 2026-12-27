@@ -36,6 +36,15 @@ export async function registerNode(): Promise<void> {
   }, 15_000).unref?.();
 
   try {
+    // Action Item ticks held or mid-send when the last process stopped go out
+    // now, whether or not anyone opens the dashboard. See lib/action-notify.ts.
+    const { ensureActionNotifier } = await import("@/lib/action-notify");
+    ensureActionNotifier();
+  } catch (err) {
+    console.error("[action-notify] sweeper failed to start:", err);
+  }
+
+  try {
     // Watches inbox-shared.md so a new entry is stamped with the minute it was
     // posted, whether or not anyone has the dashboard open. See inbox-watch.ts.
     const { startInboxWatcher } = await import("@/lib/inbox-watch");

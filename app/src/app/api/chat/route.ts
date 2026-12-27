@@ -13,7 +13,8 @@ import {
 import { resolveProjectCwd } from "@/lib/projects";
 import { getConfig } from "@/lib/config";
 import { sessionLogPath } from "@/lib/session-log";
-import { markLogLive } from "@/lib/session-log-lock";
+import { claimLogExclusive, waitForLogIdle } from "@/lib/session-log-lock";
+import { attachSavedNotices, settleSavedNotices } from "@/lib/action-notify-turn";
 import {
   countRealUserTurns,
   getCurrentContextTokens,
@@ -26,6 +27,15 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+
+/** How long a message waits out a turn already running in its chat (an Action
+ *  Item notice, a report acknowledgment, or the same chat in another tab). Those
+ *  are one-line Haiku turns, so this is generous. Past it the message is refused
+ *  with a note, never run alongside: two turns resuming one session each write
+ *  their own branch of it, and one drops out of the chat's memory. */
+const CHAT_BUSY_WAIT_MS = 2 * 60_000;
+const CHAT_BUSY_MESSAGE =
+  "This chat is still busy with another turn (usually an automatic notice). Your message was not sent; send it again in a minute.";
 
 /** Normalize a client-supplied effort value. Returns undefined for anything
  *  unrecognized so a bad value falls back to the CLI default instead of being
@@ -97,6 +107,11 @@ export async function POST(request: Request) {
   const sessionId = state.sessionId;
   const resume = state.started;
 
+  // Any chat: let a turn already running here finish first. The claim inside the
+  // stream re-checks, so nothing can start between this wait and the spawn.
+  await waitForLogIdle(sessionLogPath(cwd, sessionId), CHAT_BUSY_WAIT_MS, request.signal);
+  if (request.signal.aborted) return new Response(null, { status: 499 });
+
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let closed = false;
@@ -137,20 +152,42 @@ export async function POST(request: Request) {
         new Set([...(body.allowedTools ?? []), "Bash"])
       );
 
+      // Tell the log editors (move, delete, worker-report posts) and the notify
+      // turns that a turn is running against this session, for as long as it
+      // runs. They wait or refuse meanwhile; see lib/session-log-lock.ts.
+      // Exclusive: if another turn got in since the wait above, this message is
+      // refused, not run alongside it. Taken before the parked text is read, so a
+      // refusal leaves that text parked for the next message.
+      const releaseLive = await claimLogExclusive(sessionLogPath(cwd, sessionId));
+      if (!releaseLive) {
+        safeEnqueue(sseFrame(JSON.stringify({ type: "error", message: CHAT_BUSY_MESSAGE })));
+        controller.close();
+        closed = true;
+        return;
+      }
+
       // Text moved here from another project chat while this one had no session
       // to append to. It rides along with the next real message so the context
       // arrives without the agent being prompted to act on it on its own.
       let outgoingMessage = body.message;
-      const parked = await readParkedMove(slug);
-      if (parked) {
-        outgoingMessage = `${parked}\n\n---\n\n${body.message}`;
-        await clearParkedMove(slug);
-      }
+      let settings: Record<string, unknown>;
+      let notice: Awaited<ReturnType<typeof attachSavedNotices>>;
+      try {
+        const parked = await readParkedMove(slug);
+        if (parked) {
+          outgoingMessage = `${parked}\n\n---\n\n${body.message}`;
+          await clearParkedMove(slug);
+        }
 
-      // Tell the log editors (move, delete, worker-report posts) a turn is
-      // running against this session, for as long as it runs. They refuse to
-      // rewrite the log meanwhile; see lib/session-log-lock.ts.
-      const releaseLive = await markLogLive(sessionLogPath(cwd, sessionId));
+        // Action Item ticks saved while this chat wasn't running ride along with
+        // this turn as context (lib/action-notify-turn.ts).
+        settings = buildCvbHookSettings();
+        notice = await attachSavedNotices(scope, settings, "owner");
+      } catch (err) {
+        // The chat must not stay marked busy over a failure before the spawn.
+        releaseLive();
+        throw err;
+      }
 
       let result;
       try {
@@ -175,10 +212,11 @@ export async function POST(request: Request) {
           // CVB's guard (blocks hand-rolling deliverables) + clock (injects current
           // time). Passed every turn — including resumes — so enforcement can't erode
           // mid-session. Only CVB's chat sessions get this; workers never do.
-          settings: buildCvbHookSettings(),
+          settings,
         });
       } catch (err) {
         releaseLive();
+        await settleSavedNotices(notice);
         safeEnqueue(
           sseFrame(
             JSON.stringify({
@@ -227,6 +265,7 @@ export async function POST(request: Request) {
       request.signal.addEventListener("abort", abort);
 
       const { code, stderr } = await exitPromise.finally(releaseLive);
+      await settleSavedNotices(notice);
       request.signal.removeEventListener("abort", abort);
 
       if (buffer.trim()) {

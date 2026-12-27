@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
  * rebuilds it, and renames the result over the original. Two of them doing
  * that at once, or one doing it while a Claude turn is appending to the same
  * file, loses rows silently: whichever rename lands last wins and the other
- * writer's change is gone (Ethan's H2, 2026-09-28).
+ * writer's change is gone.
  *
  * Three layers, all keyed by the log's absolute path:
  *
@@ -111,9 +111,42 @@ export async function markLogLive(logPath: string): Promise<() => void> {
   };
 }
 
+/**
+ * Mark this log live, then check nobody else is. Returns the release function, or
+ * null (already released) when another turn got there first. Taking the mark
+ * before the check closes the gap where a turn could start between "it's idle"
+ * and "it's mine". The caller re-checks
+ * anything else it decided on while idle (the session id) under the mark.
+ */
+export async function claimLogExclusive(logPath: string): Promise<(() => void) | null> {
+  const release = await markLogLive(logPath);
+  if ((registry().live.get(keyFor(logPath)) ?? 0) > 1) {
+    release();
+    return null;
+  }
+  return release;
+}
+
 /** True while a registered Claude turn is running against this log. */
 export function isLogLive(logPath: string): boolean {
   return (registry().live.get(keyFor(logPath)) ?? 0) > 0;
+}
+
+/**
+ * Wait for the turn running against this log to end, up to maxWaitMs. Two turns
+ * resuming one session at once each write their own branch of it, and the next
+ * resume follows only one, so whatever the other did drops out of the chat's
+ * memory. On timeout this just returns; the caller decides what to do then.
+ */
+export async function waitForLogIdle(
+  logPath: string,
+  maxWaitMs: number,
+  signal?: AbortSignal
+): Promise<void> {
+  const deadline = Date.now() + maxWaitMs;
+  while (isLogLive(logPath) && Date.now() < deadline && !signal?.aborted) {
+    await new Promise((r) => setTimeout(r, 1000));
+  }
 }
 
 /** Size and modified time at the moment a log was read: the write precondition. */

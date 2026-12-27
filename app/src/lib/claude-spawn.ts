@@ -14,8 +14,9 @@ export interface SpawnOptions {
   message: string;
   /** Model alias or full ID. Default: haiku. */
   model?: string;
-  /** Permission mode. Default: acceptEdits. */
-  permissionMode?: "acceptEdits" | "bypassPermissions";
+  /** Permission mode. Default: acceptEdits. "default" in a headless run refuses
+   *  anything not already allowed: no edit or command is approved by the mode. */
+  permissionMode?: "acceptEdits" | "bypassPermissions" | "default";
   /** Tool names to auto-approve for this turn (in addition to acceptEdits defaults). e.g. ["Bash"]. */
   allowedTools?: string[];
   /** Tool names to hard-block for this turn (passed to --disallowedTools). e.g. ["Task"]. */

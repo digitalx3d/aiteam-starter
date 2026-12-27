@@ -588,6 +588,12 @@ export async function updateTask(
   return next;
 }
 
+/** Absolute path of a task's file, or null if the project or task isn't found. */
+export async function taskFilePath(slug: string, id: string): Promise<string | null> {
+  const cwd = resolveProjectCwd(slug);
+  return cwd ? pathForId(cwd, id) : null;
+}
+
 export async function deleteTask(slug: string, id: string): Promise<boolean> {
   const cwd = resolveProjectCwd(slug);
   if (!cwd) return false;

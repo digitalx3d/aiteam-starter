@@ -1,6 +1,7 @@
 import { discoverProjects } from "./projects";
 import { listTasks, type Task } from "./tasks";
 import { getOwnerName } from "./config";
+import { BRIDGE_PROJECT, isOwnerAssignee } from "./action-notify-store";
 
 /**
  * The owner's action items: every task, on any project board, assigned to the
@@ -17,23 +18,20 @@ export interface ActionItem extends Task {
   project: string;
   /** Other project folders carrying a copy of the same task id. */
   alsoIn: string[];
+  /** Whether CVB has been told about the last tick (lib/action-notify-store.ts). */
+  notify?: {
+    status: "held" | "sending" | "sent" | "saved" | "cancelled";
+    state: "done" | "open";
+    at: number;
+  };
 }
 
-/** aiTeam is hidden from the project list but its board is where Bridge items go. */
-const BRIDGE_PROJECT = "aiTeam";
 
 const CACHE_MS = 10_000;
 let cache: { items: ActionItem[]; at: number } | null = null;
 
 function isOwner(assignee: string | null): boolean {
-  if (!assignee) return false;
-  const a = assignee.trim().toLowerCase();
-  const owner = getOwnerName();
-  return (
-    a === owner.first.toLowerCase() ||
-    a === owner.full.toLowerCase() ||
-    a === owner.full.toLowerCase().replace(/\s+/g, "-")
-  );
+  return isOwnerAssignee(assignee, getOwnerName());
 }
 
 export function invalidateActionItems(): void {

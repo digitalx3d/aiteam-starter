@@ -201,6 +201,36 @@ export function getAppPort(): string {
   return v !== undefined && v !== null && String(v).trim() ? String(v).trim() : "3900";
 }
 
+/**
+ * The port this server process was started on: the --port or -p it was launched
+ * with (pm2's args, the package.json scripts). null when it has none.
+ *
+ * Never an environment variable. Not PORT (a stray PORT left by another tool
+ * would lie), and not Next's own __NEXT_PRIVATE_ORIGIN either: every session the
+ * dashboard spawns inherits the dashboard's own origin in it, so a process
+ * started from one of those shells, or a pm2 entry registered from one, would
+ * read the dashboard's port whatever port it really has.
+ */
+export function ownServerPort(argv: readonly string[] = process.argv): string | null {
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const eq = /^(?:--port|-p)=(\d+)$/.exec(a);
+    if (eq) return eq[1];
+    if ((a === "--port" || a === "-p") && /^\d+$/.test(argv[i + 1] ?? "")) return argv[i + 1];
+  }
+  return null;
+}
+
+/**
+ * True in the main dashboard (its port is settings.json appPort, else 3900), false
+ * in a second copy started on another port. Work that must run in
+ * one place only, like the Action Items sweeper, checks this. A
+ * process that can't tell its own port counts as main: a lone dev server.
+ */
+export function isMainDashboard(port: string | null = ownServerPort()): boolean {
+  return port === null || port === getAppPort();
+}
+
 export interface OwnerName {
   /** Full display name, e.g. "Jane Smith". */
   full: string;

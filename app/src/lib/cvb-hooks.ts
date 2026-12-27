@@ -52,3 +52,45 @@ export function buildCvbHookSettings(): Record<string, unknown> {
     },
   };
 }
+
+/** A path going into a hook's shell command, with forward slashes so it needs no
+ *  escaping, or a throw if it can't go in safely. */
+export function shellSafePath(p: string): string {
+  const out = p.replace(/\\/g, "/");
+  if (/["$`\r\n]/.test(out)) throw new Error(`can't put this path in a hook command: ${p}`);
+  return out;
+}
+
+/**
+ * CVB's usual hooks plus notice-guard.mjs on EVERY tool, for the turn that tells
+ * CVB an Action Item was ticked, in any project or The Bridge. The guard lets
+ * Read, Glob and Grep inside .aiteam/ through and refuses the rest, and fails
+ * closed: `|| exit 2` means a guard that can't run at all refuses the call too.
+ */
+export function buildNoticeTurnHookSettings(opts: { cwd: string }): Record<string, unknown> {
+  const guard = shellSafePath(path.join(getConfig().aiteamDir, "scripts", "hooks", "notice-guard.mjs"));
+  const settings = buildCvbHookSettings() as { hooks: { PreToolUse: Record<string, unknown>[] } };
+  settings.hooks.PreToolUse.unshift({
+    hooks: [{ type: "command", command: `node "${guard}" --project-dir "${shellSafePath(opts.cwd)}" || exit 2` }],
+  });
+  return settings;
+}
+
+/**
+ * Add the saved-Action-Item hook to a turn's settings: it prints the messages in
+ * `noticeFile` as context and deletes the file (scripts/hooks/action-notice.mjs,
+ * lib/action-notify-store.ts). Returns the same object, changed.
+ */
+export function addActionNoticeHook(
+  settings: Record<string, unknown>,
+  noticeFile: string
+): Record<string, unknown> {
+  const hook = path.join(getConfig().aiteamDir, "scripts", "hooks", "action-notice.mjs").replace(/\\/g, "/");
+  const s = settings as { hooks?: { UserPromptSubmit?: Record<string, unknown>[] } };
+  s.hooks ??= {};
+  s.hooks.UserPromptSubmit ??= [];
+  s.hooks.UserPromptSubmit.push({
+    hooks: [{ type: "command", command: `node "${hook}" --file "${noticeFile.replace(/\\/g, "/")}"` }],
+  });
+  return settings;
+}

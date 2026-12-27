@@ -336,7 +336,10 @@ export function TaskBoard({
         const res = await fetch(`${apiBase}/${encodeURIComponent(id)}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(patch),
+          // A status change made here is the owner's own, so it may tell CVB.
+          // The server only acts on it for a task assigned to the owner that
+          // moved into or out of done (lib/action-notify.ts).
+          body: JSON.stringify(patch.status !== undefined ? { ...patch, notifyCvb: true } : patch),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const { task } = (await res.json()) as { task: Task };
