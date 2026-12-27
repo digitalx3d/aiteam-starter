@@ -36,7 +36,9 @@ software — and also one person's system with sharp edges. Read "Sharp edges" b
 - **Task boards**: per-project markdown task boards the dispatch engine keeps updated,
   with task numbers, sorting and search.
 - **Action Items**: everything assigned to you on any board, in one list; tick it off
-  here and it is done on its board too.
+  here and it is done on its board too, and CVB hears about it in that project's chat
+  (with an optional note). That message can only be acknowledged, never acted on: a
+  guard hook limits the turn to reading the project's task files.
 - **Notes**: a stripped-down Google Keep, one board per project: quick cards for
   ideas, screenshots, and links, with pasted spreadsheet selections rendering as
   real tables.
@@ -52,11 +54,16 @@ software — and also one person's system with sharp edges. Read "Sharp edges" b
 - **Inbox**: the posts addressed to you: questions, decisions and finished work, each
   with its project, sender and date. Filter by project or sender; read marks follow you
   across devices.
+- **Chat that reads like a chat**: your messages on the right, teammates' on the left
+  in their colours, a date line for each day, and system notices as small centred
+  pills. Archived sessions read the same way, with tool runs folded into one line.
 - **Chat tidy-up**: move messages you posted in the wrong project's chat, delete them,
   and get a warning before you send a message that reads like it is about another
   project.
 - **Projects page**: every project with its open tasks, spend, time spent and what its
-  agents are doing right now.
+  agents are doing right now. Sort projects into groups and one level of sub-groups,
+  archive the finished ones (the folder is untouched), and give each a Stage bar from
+  Idea to Mature.
 - **Servers page**: which of your local servers are up, at a glance (look-only;
   tested on Windows, the Mac and Linux reader is new and untested).
 - **Phone-friendly**: the dashboard fits a phone screen, so it works over Tailscale from
@@ -73,15 +80,15 @@ later (see "Growing the team" below).</sub>
 </td>
 <td width="50%">
 <img src="screenshots/Projects-List.png" alt="Projects list">
-<br><sub><b>Projects</b>: every project on your machine, auto-detected, with open
-tasks, time and spend.</sub>
+<br><sub><b>Projects</b>: every project on your machine, auto-detected, in your own
+groups and sub-groups, with a Stage bar, open tasks, time and spend.</sub>
 </td>
 </tr>
 <tr>
 <td width="50%">
 <img src="screenshots/Project-Page.png" alt="Per-project chat">
 <br><sub><b>Per-project chat</b>: CVB, scoped to that project's own folder, with its
-own Big 3 and spend.</sub>
+own Stage, Big 3 and spend.</sub>
 </td>
 <td width="50%">
 <img src="screenshots/Project-Tasks.png" alt="Task board">
@@ -127,7 +134,8 @@ file.</sub>
 <tr>
 <td width="50%">
 <img src="screenshots/Action-Items.png" alt="Action Items">
-<br><sub><b>Action Items</b>: everything on any board that is waiting on you.</sub>
+<br><sub><b>Action Items</b>: everything on any board that is waiting on you; ticking
+one tells CVB.</sub>
 </td>
 <td width="50%">
 </td>
