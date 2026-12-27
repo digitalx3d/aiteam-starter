@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -22,6 +23,8 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { MessageBubble } from "./message-bubble";
+import { DateDivider } from "./chat-rows";
+import { layoutLiveChat } from "@/lib/live-chat-layout";
 import { ArchivedBlock, type ArchivedTranscript } from "./archived-block";
 import { ActivityPanel } from "./activity-panel";
 import type { ChatMessage } from "@/lib/types";
@@ -188,6 +191,9 @@ export function ChatSurface({ projectSlug }: ChatSurfaceProps = {}) {
     getServerSnapshot
   );
   const { messages, busy, errorBanner, errorDetail } = scopeState;
+  // Grouping and date dividers, the archive's rule. Recomputed only when the
+  // message list changes, and handed to each memoised bubble as plain values.
+  const layout = useMemo(() => layoutLiveChat(messages), [messages]);
 
   // The archived-conversation banner is deliberately NOT part of the live
   // `messages` array/store: it's fetched fresh from the vault (the actual
@@ -1097,6 +1103,7 @@ export function ChatSurface({ projectSlug }: ChatSurfaceProps = {}) {
             recapText={recapText}
             recapGaveUp={recapGaveUp}
             onDismiss={dismissArchived}
+            projectSlug={slug}
           />
         )}
         {messages.length === 0 && (
@@ -1104,18 +1111,29 @@ export function ChatSurface({ projectSlug }: ChatSurfaceProps = {}) {
             Empty conversation. Type a message below to start.
           </div>
         )}
-        {messages.map((m) => (
-          <MessageBubble
-            key={m.id}
-            message={m}
-            onApprove={handleApprove}
-            onDeny={handleDeny}
-            projectSlug={slug}
-            selectable={selectMode}
-            selected={selectedIds.has(m.id)}
-            onToggleSelect={toggleSelected}
-          />
-        ))}
+        {messages.length > 0 && (
+          <div className="px-3 sm:px-6 pb-4">
+            {messages.map((m) => {
+              const row = layout.get(m.id);
+              return (
+                <Fragment key={m.id}>
+                  {row?.dayStart && row.at !== undefined && <DateDivider at={row.at} />}
+                  <MessageBubble
+                    message={m}
+                    continued={row?.continued ?? false}
+                    at={row?.at}
+                    onApprove={handleApprove}
+                    onDeny={handleDeny}
+                    projectSlug={slug}
+                    selectable={selectMode}
+                    selected={selectedIds.has(m.id)}
+                    onToggleSelect={toggleSelected}
+                  />
+                </Fragment>
+              );
+            })}
+          </div>
+        )}
         {errorBanner && (
           <div className="mx-3 sm:mx-6 my-3 rounded-md border border-error/40 bg-error-bg px-3 py-2 text-xs text-error">
             <div>
